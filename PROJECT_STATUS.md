@@ -12,8 +12,8 @@
 
 | Existing branch | Planned scope |
 | --- | --- |
-| `backend-core` | Historical data, current venue status, forecast and wait calculations, and check-ins |
+| `backend-core` | Core dashboard, eight aggregate sources, forecasting, queue estimates, visit recommendations, check-ins, and quiet windows |
 | `frontend-ui` | Dashboard, Chart.js forecast, and visit planning interface |
 | `integration-advanced` | Recommendation and simulation integration, scenarios, and end-to-end verification |
 
-Live occupancy data, venue capacities and service rates, planning algorithms, and simulation behavior remain to be implemented. The shared baseline is proposed in `setup-architecture`.
+The core demo uses deterministic synthetic data. Authorized real feeds and pilot validation remain future work. The frontend and advanced branches consume the core through the documented JSON and Python interfaces.
