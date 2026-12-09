@@ -5,10 +5,12 @@ import re
 import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from math import floor
 
 from .advanced_inputs import CAMPUS, SLOT, InvalidInput, times_between, utc_text
 
 SPORTS_VENUE = "sports-block"
+DEMO_BOOKING_PREFIX = "demo-reservation:"
 BOOKING_STEP = 2 * SLOT
 HORIZON_DAYS = 14
 OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -22,11 +24,11 @@ class Activity:
 
 
 DEFAULT_ACTIVITIES = {
-    "badminton": Activity("Badminton", 4),
-    "basketball": Activity("Basketball", 10),
-    "table-tennis": Activity("Table tennis", 4),
+    "badminton": Activity("Badminton", 4, 0.75),
+    "basketball": Activity("Basketball", 10, 0.75),
+    "table-tennis": Activity("Table tennis", 4, 0.75),
 }
-DEFAULT_HOURS = {day: (time(7), time(21)) for day in range(7)}
+DEFAULT_HOURS = {day: (time(7), time(22)) for day in range(7)}
 
 
 class BookingConflict(ValueError):
@@ -70,21 +72,25 @@ def day_bounds(date_value, now, hours):
 def active_bookings(connection, venue_id, start, end):
     return connection.execute(
         """
-        SELECT activity, starts_at, ends_at, party_size FROM demo_sports_bookings
+        SELECT activity, starts_at, ends_at, party_size, 1 AS units FROM demo_sports_bookings
         WHERE venue_id = ? AND cancelled_at IS NULL AND starts_at < ? AND ends_at > ?
+        UNION ALL
+        SELECT NULL, starts_at, ends_at, 0, units_reserved FROM booking_demand
+        WHERE venue_id = ? AND cancelled = 0 AND starts_at < ? AND ends_at > ?
+          AND is_simulated = 0
         """,
-        (venue_id, utc_text(end), utc_text(start)),
+        (venue_id, utc_text(end), utc_text(start)) * 2,
     ).fetchall()
 
 
-def peak_reserved(rows, start, end):
+def peak_reserved(rows, start, end, *, field="party_size"):
     """Find the peak concurrent party size inside a half-open interval."""
     events = []
     for row in rows:
         opening = max(start, row["starts_at"])
         closing = min(end, row["ends_at"])
         if opening < closing:
-            events.extend(((opening, row["party_size"]), (closing, -row["party_size"])))
+            events.extend(((opening, row[field]), (closing, -row[field])))
     peak = concurrent = 0
     for _, delta in sorted(events):
         concurrent += delta
@@ -92,9 +98,11 @@ def peak_reserved(rows, start, end):
     return peak
 
 
-def available_places(rows, activity, capacity, facility_capacity, start, end):
+def available_places(rows, activity, capacity, facility_capacity, start, end, *, units=None):
     activity_rows = [row for row in rows if row["activity"] == activity]
     start, end = utc_text(start), utc_text(end)
+    if units is not None and peak_reserved(rows, start, end, field="units") >= units:
+        return 0
     remaining = capacity - peak_reserved(activity_rows, start, end)
     if facility_capacity is not None:
         remaining = min(remaining, facility_capacity - peak_reserved(rows, start, end))
@@ -120,7 +128,8 @@ def availability(connection, venue, activities, hours, date_value, now):
                         "starts_at": utc_text(start),
                         "ends_at": utc_text(start + BOOKING_STEP),
                         "available_places": available_places(
-                            rows, key, activity.capacity, venue["capacity"], start, start + BOOKING_STEP
+                            rows, key, activity.capacity, venue["capacity"], start, start + BOOKING_STEP,
+                            units=venue["booking_units"]
                         ),
                     }
                     for start in starts if start >= now
@@ -174,7 +183,9 @@ def create_booking(connection, venue, activities, hours, owner, activity, start,
         if conflict:
             raise BookingConflict("This demo owner already has an overlapping reservation.")
         rows = active_bookings(connection, venue["id"], start, end)
-        if size > available_places(rows, activity, capacity, venue_capacity, start, end):
+        if size > available_places(
+            rows, activity, capacity, venue_capacity, start, end, units=venue["booking_units"],
+        ):
             raise BookingConflict("There is insufficient capacity for this reservation.")
         cursor = connection.execute(
             """
@@ -184,9 +195,11 @@ def create_booking(connection, venue, activities, hours, owner, activity, start,
             """,
             (venue["id"], owner, activity, utc_text(start), utc_text(end), size, utc_text(now)),
         )
-        return dict(connection.execute(
+        booking = dict(connection.execute(
             f"SELECT {BOOKING_COLUMNS} FROM demo_sports_bookings WHERE id = ?", (cursor.lastrowid,)
         ).fetchone())
+        project_booking(connection, venue["id"], booking, activities.get(activity))
+        return booking
 
 
 def cancel_booking(connection, venue_id, booking_id, owner, now):
@@ -210,6 +223,10 @@ def cancel_booking(connection, venue_id, booking_id, owner, now):
                 "UPDATE demo_sports_bookings SET cancelled_at = ? WHERE id = ?",
                 (booking["cancelled_at"], booking_id),
             )
+            connection.execute(
+                "UPDATE booking_demand SET cancelled = 1 WHERE booking_key = ?",
+                (DEMO_BOOKING_PREFIX + str(booking_id),),
+            )
         return booking
 
 
@@ -218,7 +235,8 @@ def future_booking_demand(connection, venue_id, start, end, activities):
     rows = active_bookings(connection, venue_id, start, end)
     by_key = {key: [] for key in sorted(activities)}
     for row in rows:
-        by_key.setdefault(row["activity"], []).append(row)
+        if row["activity"] is not None:
+            by_key.setdefault(row["activity"], []).append(row)
     result = []
     for slot in times_between(start, end):
         opening, closing = utc_text(slot), utc_text(slot + SLOT)
@@ -237,3 +255,26 @@ def future_booking_demand(connection, venue_id, start, end, activities):
             "activities": by_activity,
         })
     return result
+
+
+def project_booking(connection, venue_id, booking, activity, *, backfill=False):
+    rate = activity.expected_attendance_rate if activity else None
+    expected = floor(booking["party_size"] * rate + 0.5) if rate is not None else 0
+    conflict = "ON CONFLICT(booking_key) DO NOTHING" if backfill else ""
+    connection.execute(
+        f"""
+        INSERT INTO booking_demand
+            (booking_key, venue_id, starts_at, ends_at, expected_attendance,
+             units_reserved, cancelled, is_simulated)
+        VALUES (?, ?, ?, ?, ?, 1, ?, 1)
+        {conflict}
+        """,
+        (DEMO_BOOKING_PREFIX + str(booking["id"]), venue_id, booking["starts_at"], booking["ends_at"],
+         expected, int(booking["cancelled_at"] is not None)),
+    )
+
+
+def backfill_booking_projections(connection, activities):
+    for booking in connection.execute(f"SELECT venue_id, {BOOKING_COLUMNS} FROM demo_sports_bookings"):
+        project_booking(connection, booking["venue_id"], booking,
+                        activities.get(booking["activity"]), backfill=True)

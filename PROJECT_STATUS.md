@@ -1,19 +1,11 @@
 # QueueLess project status
 
-## Shared setup
+The integrated Flask application brings together the core forecasting and planning backend, the campus frontend, and advanced booking, simulation, optimization, analytics, and notifications. All five venues share the same versioned API and SQLite database.
 
-- Flask app factory, starter page, health route, and venue catalog
-- SQLite schema and repeatable initialization for the five campus venues
-- Versioned JSON contracts for backend and frontend integration
-- Chart.js example populated with illustrative numbers from the presentation
-- Architecture smoke tests for Flask, SQLite, and the venue catalog
-
-## Development branches
-
-| Existing branch | Planned scope |
+| Branch | Scope |
 | --- | --- |
-| `backend-core` | Historical data, current venue status, forecast and wait calculations, and check-ins |
-| `frontend-ui` | Dashboard, Chart.js forecast, and visit planning interface |
-| `integration-advanced` | Recommendation and simulation integration, scenarios, and end-to-end verification |
+| `backend-core` | Core dashboard, eight aggregate source adapters, forecasting, queue estimates, visit recommendations, check-ins, and quiet windows |
+| `frontend-ui` | Responsive dashboard, charts, forms, data intelligence, Technical Innovation, and guided demo |
+| `integration-advanced` | SQLite demo reservations and demand projection, core-backed scenarios and alerts, redistribution, anonymous feed, authorized source controls and demo reset |
 
-Live occupancy data, venue capacities and service rates, planning algorithms, and simulation behavior remain to be implemented. The shared baseline is proposed in `setup-architecture`.
+Default forecasts use a deterministic synthetic dataset. Authorized institutional feeds and pilot calibration remain future work. See [verification](TEST_RESULTS.md) and [limits](LIMITATIONS.md).

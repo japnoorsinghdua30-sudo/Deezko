@@ -1,16 +1,18 @@
-"""Phase A API, registered alongside the existing versioned routes."""
+"""Versioned routes for bookings, scenarios, redistribution, and insights."""
 
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from flask import Blueprint, current_app, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from .db import get_db
+from .db import configured_venues, demo_enabled, get_db
 from .services.advanced_inputs import (
     CAMPUS, SLOT, InvalidInput, identifier, integer, number, object_value, window,
 )
+from .routes import forecast_as_of, now_utc as core_now, read_forecast
 from .services.advanced_insights import analytics, forecast_alerts, sports_alerts
+from .services.integrated_scenarios import ForecastAdapter
 from .services.redistribution import occupancy_counts, parse_visits, redistribute
 from .services.scenarios import parse_adjustments, simulate, visit_plan
 from .services.sports_bookings import (
@@ -74,7 +76,7 @@ def body():
 
 
 def get_venue(slug):
-    venue = get_db().execute("SELECT * FROM venues WHERE slug = ?", (slug,)).fetchone()
+    venue = configured_venues(get_db(), slug=slug)
     if venue is None:
         raise UnknownVenue("The venue was not found.")
     return venue
@@ -82,7 +84,27 @@ def get_venue(slug):
 
 def now_utc():
     clock = current_app.config.get("ADVANCED_CLOCK")
-    return clock() if clock else datetime.now(timezone.utc)
+    return clock() if clock else core_now()
+
+
+def core_adapter():
+    if "ADVANCED_CORE_ADAPTER" in current_app.config:
+        return current_app.config["ADVANCED_CORE_ADAPTER"]
+    return ForecastAdapter(get_db(), now_utc(), read_forecast, forecast_as_of)
+
+
+def require_demo_bookings():
+    if not demo_enabled(get_db()):
+        raise DemoUnavailable("Simulated bookings are available only in a demo database.")
+
+
+class DemoUnavailable(ValueError):
+    pass
+
+
+@advanced.errorhandler(DemoUnavailable)
+def demo_unavailable(exc):
+    return error("demo_unavailable", str(exc), 409)
 
 
 def booking_settings():
@@ -110,6 +132,7 @@ def disable_caching(response):
 
 @advanced.get("/bookings")
 def list_bookings():
+    require_demo_bookings()
     owner = bearer()
     now = now_utc()
     venue = get_venue(SPORTS_VENUE)
@@ -127,6 +150,7 @@ def list_bookings():
 
 @advanced.post("/bookings")
 def add_booking():
+    require_demo_bookings()
     data = body()
     if data.get("venue_id", SPORTS_VENUE) != SPORTS_VENUE:
         raise InvalidInput("Demo bookings are only available at sports-block.")
@@ -149,6 +173,7 @@ def add_booking():
 
 @advanced.delete("/bookings/<int:booking_id>")
 def remove_booking(booking_id):
+    require_demo_bookings()
     integer(booking_id, "booking id", 1, 2**63 - 1)
     owner = bearer()
     if owner is None:
@@ -171,10 +196,13 @@ def run_simulation():
     for event_venue in ({event.affected_venue for event in events}
                         | {event.receiving_venue for event in events if event.receiving_venue}) - {venue_id}:
         get_venue(event_venue)
-    core = current_app.config.get("ADVANCED_CORE_ADAPTER")
+    core = core_adapter()
     if core is None:
         raise CoreUnavailable("Forecast and visit planning are awaiting the core adapter.")
-    return simulate(core, venue, start, end, events, plan)
+    connection = get_db()
+    with connection:
+        connection.execute("BEGIN")
+        return simulate(core, venue, start, end, events, plan)
 
 
 @advanced.post("/redistribute")
@@ -199,7 +227,7 @@ def run_redistribution():
         raise InvalidInput("A capacity is required when the venue has no configured capacity.")
     rate = supplied_rate if supplied_rate is not None else venue["service_rate_per_minute"]
     reserved = [0] * count
-    if venue_id == SPORTS_VENUE:
+    if venue_id == SPORTS_VENUE and demo_enabled(get_db()):
         activities, _ = booking_settings()
         demand = future_booking_demand(get_db(), venue["id"], start, end, activities)
         reserved = [slot["reserved_places"] for slot in demand]
@@ -216,7 +244,7 @@ def get_analytics():
         window(request.args, on_grid=False)
         if "start" in request.args or "end" in request.args else (now - timedelta(days=7), now)
     )
-    return analytics(get_db(), start, end, now, current_app.config.get("ADVANCED_CORE_ADAPTER"))
+    return analytics(get_db(), start, end, now, core_adapter())
 
 
 @advanced.get("/notifications")
@@ -231,10 +259,11 @@ def get_notifications():
         plan = visit_plan({**request.args, "visit_minutes": minutes})
         get_venue(plan_venue)
     now = now_utc()
-    core = current_app.config.get("ADVANCED_CORE_ADAPTER")
+    core = core_adapter()
     activities, _ = booking_settings()
     alerts = forecast_alerts(get_db(), core, now, plan_venue, plan)
-    alerts.extend(sports_alerts(get_db(), get_venue(SPORTS_VENUE), activities, now))
+    if demo_enabled(get_db()):
+        alerts.extend(sports_alerts(get_db(), get_venue(SPORTS_VENUE), activities, now))
     seen_ids = set(seen)
     return {
         "notifications": [value for key, value in {item["id"]: item for item in alerts}.items()

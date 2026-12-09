@@ -1,40 +1,58 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>QueueLess</title>
+  <meta name="theme-color" content="#0B1622">
+  <title>QueueLess · IIIT Delhi</title>
+  <link rel="icon" href="{{ url_for('static', filename='queueless.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"
-          integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"
-          crossorigin="anonymous"></script>
-  <script defer src="{{ url_for('static', filename='js/home.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='vendor/chart.js-4.5.1.min.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='js/home.js') }}"></script>
 </head>
-<body>
-  <main>
-    <h1>QueueLess</h1>
-    <section data-venues-url="{{ url_for('api.venues') }}">
-      <h2>Campus venues</h2>
-      <p id="venue-status" role="status">Loading venues…</p>
-      <ul id="venues"></ul>
-      <noscript>Enable JavaScript to load the venue catalog.</noscript>
-    </section>
-    <section aria-labelledby="forecast-heading">
-      <h2 id="forecast-heading">College Mess example forecast</h2>
-      <p id="forecast-note">Illustrative occupancy from the QueueLess presentation.</p>
-      {% set slots = [
-        ("12:30 pm", 82), ("12:45 pm", 88), ("1:00 pm", 70),
-        ("1:15 pm", 48), ("1:30 pm", 56), ("1:45 pm", 40)
-      ] %}
-      <canvas id="forecast" hidden role="img" aria-labelledby="forecast-heading"
-              aria-describedby="forecast-note forecast-values"
-              data-slots='{{ slots | tojson }}'></canvas>
-      <p id="forecast-values">
-        {% for time, occupancy in slots %}
-          {{ time }}: {{ occupancy }}%{{ "." if loop.last else "," }}
-        {% endfor %}
-      </p>
-    </section>
-  </main>
+<body data-venues-url="{{ url_for('api.venues') }}">
+  <a class="skip" href="#content" data-skip>Skip to content</a>
+  {% include "partials/icons.html" %}
+  <div id="landing">
+    {% include "partials/landing.html" %}
+  </div>
+  <div id="application" class="app" hidden>
+    <header class="app-top">
+      <button class="icon-button mobile-menu" id="menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation"><svg class="icon"><use href="#i-menu"/></svg></button>
+      <a class="brand" href="#" aria-label="QueueLess home"><span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span>QueueLess</a>
+      <div class="top-divider"></div>
+      <span class="campus-label"><svg class="icon"><use href="#i-pin"/></svg> IIIT Delhi</span>
+      <div class="top-actions">
+        <span id="campus-clock" class="clock"></span>
+        <a class="icon-button" href="#notifications" aria-label="Notifications"><svg class="icon"><use href="#i-bell"/></svg></a>
+        <button class="button button-small" type="button" data-demo="start"><svg class="icon"><use href="#i-play"/></svg> Start Demo</button>
+      </div>
+    </header>
+    <div class="app-layout">
+      <aside id="sidebar" class="sidebar" aria-label="Application navigation">
+        <nav aria-label="QueueLess">
+          {% set groups = [
+            ('Campus', [('overview','grid','Overview'),('locations','pin','Campus Locations'),('planner','route','Smart Visit Planner'),('forecast','chart','Crowd Forecast'),('booking','calendar','Sports Booking'),('check-ins','users','Community Check-ins')]),
+            ('Intelligence', [('intelligence','layers','Data Intelligence'),('simulator','flask','What-if Simulator'),('optimization','shuffle','Crowd Optimization'),('technical','code','Technical Innovation'),('admin','shield','Admin Dashboard')]),
+            ('Preferences', [('notifications','bell','Notifications'),('settings','settings','Settings')])
+          ] %}
+          {% for group, links in groups %}
+          <div class="nav-group">
+            <p>{{ group }}</p>
+            {% for id, icon, label in links %}
+            <a href="#{{ id }}" data-nav="{{ id }}"><svg class="icon"><use href="#i-{{ icon }}"/></svg><span>{{ label }}</span></a>
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </nav>
+        <footer class="side-footer"><svg class="icon"><use href="#i-shield"/></svg><div><strong>Privacy by design</strong><span>QueueLess · DevHaven</span></div></footer>
+      </aside>
+      <main id="content" tabindex="-1">
+        <div id="demo-guide" hidden></div>
+        <div id="screen"></div>
+      </main>
+    </div>
+  </div>
+  <noscript><p class="notice">Enable JavaScript to use the campus dashboard and visit planner.</p></noscript>
 </body>
 </html>

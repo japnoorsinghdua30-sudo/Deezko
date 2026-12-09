@@ -49,6 +49,7 @@ class AdvancedTests(unittest.TestCase):
             "TESTING": True,
             "DATABASE": Path(directory.name) / "test.sqlite3",
             "ADVANCED_CLOCK": lambda: self.now,
+            "ADVANCED_CORE_ADAPTER": None,
             "DEMO_SPORTS_ACTIVITIES": self.activities,
             "DEMO_SPORTS_HOURS": {2: (time(7), time(21))},
         })

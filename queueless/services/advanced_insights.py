@@ -146,8 +146,8 @@ def forecast_alerts(connection, core, now, plan_venue, plan):
             grid_start = earliest.replace(minute=earliest.minute // 15 * 15, second=0, microsecond=0)
             grid_end = deadline if deadline.minute % 15 == deadline.second == 0 else next_slot(deadline)
             original = core.forecast(plan_venue, grid_start, grid_end, include_events=False)
-            current = core.forecast(plan_venue, grid_start, grid_end)
             before = core.recommend(plan_venue, original, *plan)["recommendation"]
+            current = core.forecast(plan_venue, grid_start, grid_end)
             after = core.recommend(plan_venue, current, *plan)["recommendation"]
             if before and after and before["arrival_at"] != after["arrival_at"]:
                 alerts.append(alert("event_changed_arrival", plan_venue, after["arrival_at"],
@@ -165,7 +165,7 @@ def alert(kind, venue_id, slot, message, *, identity=None):
 def sports_alerts(connection, venue, activities, now):
     recent = connection.execute(
         """
-        SELECT activity, starts_at, ends_at, party_size FROM demo_sports_bookings
+        SELECT activity, starts_at, ends_at, party_size, 1 AS units FROM demo_sports_bookings
         WHERE venue_id = ? AND cancelled_at >= ? AND cancelled_at <= ? AND ends_at > ?
         ORDER BY starts_at, activity
         """,
@@ -180,9 +180,12 @@ def sports_alerts(connection, venue, activities, now):
         start = timestamp(row["starts_at"])
         end = start + 2 * SLOT
         rows = active_bookings(connection, venue["id"], start, end)
-        capacity = available_places(rows, key, activities[key].capacity, venue["capacity"], start, end)
+        capacity = available_places(
+            rows, key, activities[key].capacity, venue["capacity"], start, end, units=venue["booking_units"],
+        )
         before = available_places(
-            rows + list(recent), key, activities[key].capacity, venue["capacity"], start, end
+            rows + list(recent), key, activities[key].capacity, venue["capacity"], start, end,
+            units=venue["booking_units"],
         )
         if start > now and capacity and not before:
             notice = alert("demo_booking_available", SPORTS_VENUE, row["starts_at"],

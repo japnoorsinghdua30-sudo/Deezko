@@ -1,0 +1,84 @@
+<header class="site-header">
+  <div class="site-width site-nav">
+    <a class="brand" href="#"><span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span>QueueLess</a>
+    <nav aria-label="Public navigation">
+      <a href="#how-it-works">How it works</a>
+      <a href="#preview">Product preview</a>
+      <a href="#technical">Under the Hood</a>
+    </nav>
+    <a class="button button-small" href="#overview">Open Dashboard <svg class="icon"><use href="#i-arrow"/></svg></a>
+  </div>
+</header>
+<main id="public-content" tabindex="-1">
+  <section class="site-width hero" aria-labelledby="hero-heading">
+    <div class="hero-copy">
+      <div class="eyebrow"><span class="status-dot teal"></span> IIIT Delhi <span class="eyebrow-divider"></span> DevHaven</div>
+      <h1 id="hero-heading">Skip the crowd,<br><em>not your plans.</em></h1>
+      <p>Know when to go, how long you'll wait, and when you'll be back.</p>
+      <div class="actions">
+        <a class="button button-primary" href="#overview">Launch QueueLess <svg class="icon"><use href="#i-arrow"/></svg></a>
+        <button class="button" type="button" data-demo="start"><svg class="icon"><use href="#i-play"/></svg> Experience Demo</button>
+      </div>
+    </div>
+    <figure class="rush-figure panel">
+      <figcaption><div class="eyebrow"><svg class="icon"><use href="#i-shuffle"/></svg> Flexible arrivals</div><span class="pill">Illustration</span></figcaption>
+      <div class="rush-body">
+        <div><span class="micro">ONE LUNCH RUSH</span><strong>24</strong><span>students arriving together</span><div class="dot-matrix" aria-hidden="true">{% for dot in range(24) %}<i></i>{% endfor %}</div></div>
+        <svg viewBox="0 0 190 174" preserveAspectRatio="none" role="presentation" class="rush-stream">
+          {% for color in ['#528bff','#5bc0e7','#40dcc2'] %}
+            {% set group = loop.index0 %}
+            {% for line in range(8) %}
+            <path d="M0 {{ 66 + 2 * (group * 8 + line) }} C76 {{ 66 + 2 * (group * 8 + line) }} 114 {{ 20 + group * 67 + line * 2 }} 190 {{ 20 + group * 67 + line * 2 }}" stroke="{{ color }}" style="--delay: {{ line * 35 }}ms"/>
+            {% endfor %}
+          {% endfor %}
+        </svg>
+        <div class="rush-slots">
+          <div><strong>12:45 PM</strong><span>8 students</span></div>
+          <div><strong>1:00 PM</strong><span>8 students</span></div>
+          <div><strong>1:15 PM</strong><span>8 students</span></div>
+        </div>
+      </div>
+      <div class="figure-foot"><svg class="icon"><use href="#i-users"/></svg> 24 visits across three quieter time slots</div>
+    </figure>
+  </section>
+  <div class="site-width facility-strip" aria-label="Supported campus facilities">
+    {% for id, icon, name in [('college-mess','meal','College Mess'),('canteen','canteen','Canteen'),('library','book','Library'),('sports-block','sport','Sports Block'),('brew-bakes','coffee','Brew Bakes')] %}
+    <a href="#locations/{{ id }}"><svg class="icon"><use href="#i-{{ icon }}"/></svg>{{ name }}</a>
+    {% endfor %}
+  </div>
+  <section id="how-it-works" class="site-width site-section">
+    <div class="eyebrow">From arrival to return</div>
+    <h2>A lunch break should fit lunch.</h2>
+    <p>When classes let out together, a short walk can turn into a long queue. QueueLess brings forecasts and your own schedule together so you can choose an arrival that fits.</p>
+    <div class="feature-grid">
+      <a class="panel feature" href="#forecast"><span class="icon-tile"><svg class="icon"><use href="#i-chart"/></svg></span><h3>Anticipate the rush</h3><p>Compare occupancy, waits, and quieter periods by venue and time.</p><svg class="icon feature-arrow"><use href="#i-arrow"/></svg></a>
+      <a class="panel feature" href="#planner"><span class="icon-tile"><svg class="icon"><use href="#i-route"/></svg></span><h3>Plan the whole visit</h3><p>Account for the walk, the queue, the activity, and the trip back.</p><svg class="icon feature-arrow"><use href="#i-arrow"/></svg></a>
+      <a class="panel feature" href="#optimization"><span class="icon-tile"><svg class="icon"><use href="#i-shuffle"/></svg></span><h3>Spread flexible visits</h3><p>Explore how different arrival times can lower the peak.</p><svg class="icon feature-arrow"><use href="#i-arrow"/></svg></a>
+    </div>
+  </section>
+  <section class="site-width site-section">
+    <div class="eyebrow">The forecasting workflow</div>
+    <h2>Built around campus signals.</h2>
+    <ol class="workflow">
+      <li><svg class="icon"><use href="#i-signal"/></svg>Campus Data Sources</li>
+      <li><svg class="icon"><use href="#i-layers"/></svg>Data Fusion</li>
+      <li><svg class="icon"><use href="#i-chart"/></svg>Crowd Forecast</li>
+      <li><svg class="icon"><use href="#i-route"/></svg>Visit Recommendation</li>
+      <li><svg class="icon"><use href="#i-shuffle"/></svg>Crowd Optimization</li>
+    </ol>
+    <p>The data design covers eight source categories, from voluntary check-ins to academic schedules. QueueLess is designed around aggregate counts and independent Python forecasting and scheduling.</p>
+    <ul class="public-sources">
+      {% for category in ['GPS and geofencing', 'Community feedback', 'Entry and exit scanning', 'Sports booking records', 'Camera-based people counts', 'Administrative records', 'Aggregate payment and orders', 'Academic schedules'] %}
+      <li>{{ category }}</li>
+      {% endfor %}
+    </ul>
+    <div class="actions"><a class="text-link" href="#intelligence">Explore all eight sources <svg class="icon"><use href="#i-arrow"/></svg></a><a class="text-link" href="#technical">See the algorithms <svg class="icon"><use href="#i-arrow"/></svg></a></div>
+  </section>
+  <section id="preview" class="site-width site-section preview-panel panel">
+    <div><div class="eyebrow"><svg class="icon"><use href="#i-shield"/></svg> Privacy-first campus planning</div><h2>Don't just monitor the crowd.<br>Predict it. Optimize it.</h2><p>Explore the venue catalog, try the planner, or walk through the three-minute hackathon demo.</p>
+      <div class="actions"><a class="button button-primary" href="#overview">Explore Campus <svg class="icon"><use href="#i-arrow"/></svg></a><button class="button" type="button" data-demo="start">Start Demo</button></div>
+    </div>
+    <div class="panel panel-pad" id="public-preview"></div>
+  </section>
+</main>
+<footer class="site-width site-footer"><a class="brand" href="#"><span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span>QueueLess</a><span>DevHaven · IIIT Delhi</span></footer>

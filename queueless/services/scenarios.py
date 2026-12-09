@@ -90,6 +90,7 @@ class SlotChange:
     capacity: int | None
     original_service_rate: float | None
     service_rate: float | None
+    rate_overridden: bool
 
 
 def visit_plan(data):
@@ -110,7 +111,10 @@ def apply_adjustments(adapter, venue, baseline, adjustments):
     direct = [event for event in applicable if event.affected_venue == venue_id]
     if slot["is_closed"] or any(event.closed for event in direct):
         return {**slot, "is_closed": True, "occupancy_pct": None,
-                "estimated_queue_people": None, "estimated_wait_minutes": None}
+                "estimated_queue_people": None, "estimated_wait_minutes": None,
+                **({"queue": {}, "explanation": {"summary": "Closed in this scenario.",
+                                                   "data_coverage": "Limited", "simulated": True}}
+                   if "explanation" in slot and not slot["is_closed"] else {})}
 
     original_capacity = venue["capacity"]
     original_rate = venue["service_rate_per_minute"]
@@ -125,7 +129,8 @@ def apply_adjustments(adapter, venue, baseline, adjustments):
     for event in applicable:
         diverted = event.visitors * event.redistribution_fraction if event.receiving_venue else 0
         visitors += event.visitors - diverted if event.affected_venue == venue_id else diverted
-    if not (delta or visitors or capacity != original_capacity or rate != original_rate):
+    rate_overridden = any(event.service_rate is not None for event in direct)
+    if not (delta or visitors or capacity != original_capacity or rate_overridden):
         return slot
 
     occupancy = slot["occupancy_pct"]
@@ -139,12 +144,11 @@ def apply_adjustments(adapter, venue, baseline, adjustments):
         if occupancy is not None:
             occupancy = min(100, max(0, occupancy))
 
-    change = SlotChange(occupancy, delta, visitors, original_capacity, capacity, original_rate, rate)
+    change = SlotChange(occupancy, delta, visitors, original_capacity, capacity, original_rate, rate,
+                        rate_overridden)
     estimate = adapter.estimate_scenario_queue(venue_id, dict(baseline), change)
     return {
-        **slot, "occupancy_pct": occupancy,
-        "estimated_queue_people": estimate.get("estimated_queue_people"),
-        "estimated_wait_minutes": estimate.get("estimated_wait_minutes"),
+        **slot, **estimate, "occupancy_pct": occupancy,
     }
 
 
@@ -160,7 +164,7 @@ def simulate(adapter, venue, start, end, adjustments, plan=None):
     ]
     adjusted = [apply_adjustments(adapter, venue, slot, adjustments) for slot in baseline]
     result = {
-        "venue_id": venue_id, "slot_minutes": 15, "baseline_slots": baseline, "simulated_slots": adjusted,
+        "venue_id": venue_id, "simulated": True, "slot_minutes": 15, "baseline_slots": baseline, "simulated_slots": adjusted,
         "explanation": {
             "changed_slots": sum(before != after for before, after in zip(baseline, adjusted)),
             "newly_closed_slots": sum(
