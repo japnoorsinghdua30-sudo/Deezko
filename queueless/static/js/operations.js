@@ -31,13 +31,29 @@ export function checkIns(target, context) {
       <div class="stack">
         <section class="panel panel-pad" data-my-reports></section>
         <section class="panel panel-pad">${panelHead("Recent anonymous reports", "", "users")}
-          ${notice("Community feed unavailable", "The API supports submitting a report. A shared feed and reporting history are awaiting backend integration.")}</section>
+          <div data-community-feed aria-live="polite"></div></section>
       </div>
     </div>`;
   const form = target.querySelector("form");
   const result = target.querySelector("[data-check-result]");
   const reportsPanel = target.querySelector("[data-my-reports]");
+  const feed = target.querySelector("[data-community-feed]");
   let reporter;
+  let feedRequest = 0;
+
+  async function refreshFeed() {
+    const currentRequest = ++feedRequest;
+    feed.innerHTML = loading("Loading anonymous reports");
+    try {
+      const data = await api.community(form.elements.venue.value);
+      if (!target.isConnected || currentRequest !== feedRequest) return;
+      feed.innerHTML = data.reports.length ? `<ul class="empty-list">${data.reports.map((entry) =>
+        `<li class="notice"><strong>${escape(reportLabel(entry.crowd_level))}</strong><p>${dated(entry.starts_at)} · ${escape(entry.report_count)} report(s) in this 15-minute slot</p></li>`).join("")}</ul>`
+        : notice("No recent reports", "Accepted reports from the past 24 hours appear in 15-minute groups.");
+    } catch (error) {
+      if (target.isConnected && currentRequest === feedRequest) feed.innerHTML = failure(error, "Community feed unavailable");
+    }
+  }
 
   function refreshReporter() {
     api.reporter().then((response) => {
@@ -64,6 +80,7 @@ export function checkIns(target, context) {
     const id = form.elements.venue.value;
     context.select(id);
     form.elements.queue_length.disabled = id === "library";
+    refreshFeed();
   }
   form.elements.venue.addEventListener("change", select);
   select();
@@ -89,6 +106,8 @@ export function checkIns(target, context) {
       form.querySelector("input:checked").checked = false;
       reports();
       refreshReporter();
+      refreshFeed();
+      api.refresh();
     } catch (error) {
       if (target.isConnected) result.innerHTML = failure(error, "Check-in could not be submitted");
     } finally {
@@ -96,6 +115,12 @@ export function checkIns(target, context) {
     }
   });
 }
+
+const presentationEvents = {
+  early_lecture_release: ["12:20", 25, 8],
+  club_event: ["13:15", 15, 28],
+  canteen_closure: ["13:00", 60, 96],
+};
 
 const scenarios = [
   ["early_lecture_release", "Lecture ends early", 6],
@@ -110,7 +135,7 @@ const scenarios = [
 ];
 
 export function simulator(target, context) {
-  const start = context.demo ? atCampus("2026-12-09T13:15") : floorSlot(Date.now());
+  const start = context.demo ? atCampus(`2026-12-09T${presentationEvents.club_event[0]}`) : floorSlot(Date.now());
   target.innerHTML = `${page("What-if Simulator", "Explore how a hypothetical event could change the forecast. Scenarios do not change the baseline.")}
     <div class="split">
       <section class="panel panel-pad">${panelHead("Scenario controls", "Enter hypothetical demand and operating conditions.", "flask")}
@@ -119,7 +144,7 @@ export function simulator(target, context) {
           ${locationField(context.venue, true)}
           ${field("Event start (IST)", `<input type="datetime-local" name="start" value="${campusInput(start)}" required>`, true)}
           ${numberField("Event duration (min)", "duration", context.demo ? 15 : 30, 1, 180)}
-          ${numberField("Additional visitors per slot", "visitors", context.demo ? 10 : 6, 0, 10_000)}
+          ${numberField("Additional visitors per slot", "visitors", context.demo ? presentationEvents.club_event[2] : 6, 0, 10_000)}
           ${numberField("Event severity (%)", "severity", 100, 0, 100)}
           ${numberField("Occupancy change (pp)", "delta", 0, -100, 100)}
           ${field("Service rate per minute (optional)", '<input type="number" name="rate" min="0.001" max="100000" step="any">')}
@@ -147,16 +172,24 @@ export function simulator(target, context) {
   function describe(choose) {
     const [id, , visitors, facility, rate] = scenarios.find(([key]) => key === form.elements.scenario.value);
     const closed = id.endsWith("_closure");
+    const preset = context.demo && presentationEvents[id];
+    const diversion = preset && id === "canteen_closure";
     if (choose) {
-      form.elements.visitors.value = visitors;
+      form.elements.visitors.value = preset ? preset[2] : visitors;
       form.elements.rate.value = rate ?? "";
-      if (facility) form.elements.venue.value = facility;
+      if (preset) {
+        form.elements.start.value = `2026-12-09T${preset[0]}`;
+        form.elements.duration.value = preset[1];
+        form.elements.venue.value = "college-mess";
+      } else if (facility) form.elements.venue.value = facility;
     }
-    form.elements.venue.disabled = closed;
+    form.elements.venue.disabled = closed || Boolean(preset);
     form.elements.delta.disabled = closed;
-    form.elements.visitors.disabled = closed;
+    form.elements.visitors.disabled = closed && !diversion;
     submit.disabled = false;
-    note.textContent = closed ? `${getVenue(facility).name} will close for the event window.`
+    note.textContent = diversion ? "75% of the synthetic canteen visitors divert to the College Mess."
+      : preset && id === "club_event" ? "One seventh of the first slot’s extra visitors return in the following slot."
+      : closed ? `${getVenue(facility).name} will close for the event window.`
       : "The service compares a 20-minute visit within the simulated time range.";
   }
 
@@ -206,19 +239,32 @@ export function simulator(target, context) {
     const values = new FormData(form);
     const eventStart = atCampus(values.get("start"));
     const eventEnd = shift(eventStart, Number(values.get("duration")));
-    const before = shift(floorSlot(eventStart), -45);
-    const after = shift(floorSlot(eventEnd), 45);
     const kind = values.get("scenario");
-    const demoDeadline = atCampus("2026-12-09T14:00");
-    const finishBy = context.demo && kind === "club_event" && eventEnd <= demoDeadline && before < demoDeadline
-      ? demoDeadline
-      : after;
+    const preset = context.demo && presentationEvents[kind];
+    const before = preset ? atCampus("2026-12-09T12:30") : shift(floorSlot(eventStart), -45);
+    const after = preset ? atCampus("2026-12-09T14:00") : shift(floorSlot(eventEnd), 45);
     const closed = kind.endsWith("_closure");
+    const diversion = preset && kind === "canteen_closure";
     const delta = closed ? 0 : Number(values.get("delta"));
     const venue = form.elements.venue.value;
     if ((kind === "additional_serving_counters" || kind === "reduced_service_capacity") && !values.get("rate") && !values.get("capacity")) {
       output.innerHTML = notice("Enter a rate or capacity", "Service scenarios need at least one operating override.", { error: true });
       return;
+    }
+    const adjustment = {
+      kind, affected_venue_id: diversion ? "canteen" : venue,
+      starts_at: apiTime(eventStart), ends_at: apiTime(eventEnd),
+      occupancy_delta_pp: delta, is_closed: closed,
+      additional_visitors: closed && !diversion ? 0 : Number(values.get("visitors")),
+      severity: Number(values.get("severity")) / 100,
+      ...(diversion ? { redistribute_to: venue, redistribution_fraction: 0.75 } : {}),
+      ...(values.get("rate") ? { service_rate_per_minute: Number(values.get("rate")) } : {}),
+      ...(values.get("capacity") ? { capacity: Number(values.get("capacity")) } : {}),
+    };
+    const adjustments = [adjustment];
+    if (preset && kind === "club_event") {
+      adjustments.push({ ...adjustment, starts_at: apiTime(eventEnd), ends_at: apiTime(shift(eventEnd, 15)),
+        additional_visitors: Math.round(adjustment.additional_visitors / 7) });
     }
     const controller = new AbortController();
     request = controller;
@@ -228,19 +274,12 @@ export function simulator(target, context) {
       const response = await api.simulate({
         venue_id: venue,
         start: apiTime(before),
-        end: apiTime(Math.max(+after, +finishBy)),
-        visit: { earliest_arrival: apiTime(before), finish_by: apiTime(finishBy), visit_minutes: 20 },
-        adjustments: [{
-          kind, affected_venue_id: venue, starts_at: apiTime(eventStart), ends_at: apiTime(eventEnd),
-          occupancy_delta_pp: delta, is_closed: closed,
-          additional_visitors: closed ? 0 : Number(values.get("visitors")),
-          severity: Number(values.get("severity")) / 100,
-          ...(values.get("rate") ? { service_rate_per_minute: Number(values.get("rate")) } : {}),
-          ...(values.get("capacity") ? { capacity: Number(values.get("capacity")) } : {}),
-        }],
+        end: apiTime(after),
+        visit: { earliest_arrival: apiTime(before), finish_by: apiTime(after), visit_minutes: 20 },
+        adjustments,
       }, AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
       if (!target.isConnected || controller.signal.aborted) return;
-      const during = (slot) => Date.parse(slot.starts_at) >= +eventStart && Date.parse(slot.starts_at) < +eventEnd;
+      const during = (slot) => +shift(slot.starts_at, 15) > +eventStart && Date.parse(slot.starts_at) < +eventEnd;
       result = {
         response, delta, closed,
         baseline: response.baseline_slots.find(during) ?? {},

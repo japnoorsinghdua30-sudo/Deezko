@@ -27,4 +27,4 @@ Flask serves semantic HTML, CSS, and JavaScript from the same origin as the vers
 
 ## Integration scope
 
-The core services power the JSON forecast, dashboard, planner, and check-in routes. The starter page still uses presentation data for its example chart. Integrating the frontend and implementing simulations are separate branch deliverables.
+The Flask dashboard uses the versioned JSON endpoints for forecasts, visits, check-ins, demo sports bookings, what-if simulations, optimization, analytics, and notifications. Source settings and demo reset are authorized operations. The guided demo uses deterministic synthetic inputs and the actual core algorithms. See [the architecture](ARCHITECTURE.md) for data flow and [limitations](LIMITATIONS.md) for deployment and source assumptions.

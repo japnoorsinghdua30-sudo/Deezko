@@ -110,11 +110,13 @@ def unknown_venue():
     return error("unknown_venue", "The venue was not found.", 404)
 
 
-def read_forecast(connection, venue, start, end, as_of):
+def read_forecast(connection, venue, start, end, as_of, *, include_events=True):
     # Load enough booking and opening data to compute wait beyond the last chart slot.
     rows = db.load_forecast_inputs(
         connection, venue["id"], min(start, slot_floor(as_of)), end + timedelta(hours=2), as_of,
     )
+    if not include_events:
+        rows["events"] = []
     return Forecast(venue, rows, as_of, recent_weight=current_app.config["RECENT_WEIGHT"])
 
 
@@ -278,6 +280,18 @@ def reporter_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+@api.get("/check-ins")
+@core_request()
+def community_feed():
+    connection = get_db()
+    venue = request.args.get("venue_id")
+    if venue is not None and db.configured_venues(connection, slug=venue) is None:
+        return unknown_venue()
+    response = jsonify(reports=db.community_feed(connection, now_utc(), venue))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @api.post("/venues/<venue_id>/check-ins")
 @core_request()
 def check_in(venue_id):
@@ -351,4 +365,7 @@ def evaluate_check_in(report_id):
 def reset_core_demo():
     if not db.reset_demo(get_db()):
         return error("demo_unavailable", "This database has no active demo dataset.", 409)
-    return {"status": "reset", "demo": True}
+    response = jsonify(status="reset", demo=True)
+    response.delete_cookie(REPORT_COOKIE, path="/api/v1")
+    response.headers["Cache-Control"] = "no-store"
+    return response

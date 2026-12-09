@@ -85,7 +85,7 @@ function drawGuide() {
     <div class="eyebrow accent">Guided demo · Step ${demoStep + 1} of ${steps.length}</div>
     <h2>${title}</h2><p>${description}</p>
   </div><div class="actions">
-    <button class="button button-small" type="button" data-demo="reset">Reset Demo</button>
+    <button class="button button-small" type="button" data-demo="reset">Restart Guide</button>
     ${demoStep ? '<button class="button button-small" type="button" data-demo="previous">Back</button>' : ""}
     <button class="button button-small button-primary" type="button" data-demo="${demoStep + 1 === steps.length ? "exit" : "next"}">${demoStep + 1 === steps.length ? "Finish Demo" : "Next"} ${icon("arrow")}</button>
   </div></div>`;

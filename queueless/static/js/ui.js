@@ -65,7 +65,7 @@ export function notice(title, description, { retry, error = false, loading = fal
 
 export const loading = (title) => notice(title, "Contacting the QueueLess service…", { loading: true });
 export function failure(error, title, retry) {
-  return notice(title, error.message, { error: error.code !== "pending", retry });
+  return notice(title, error.message, { error: true, retry });
 }
 
 export function page(title, description, actions = "", section = "IIIT Delhi Campus") {

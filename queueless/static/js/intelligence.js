@@ -1,7 +1,8 @@
 import { api } from "./api.js";
+import { clearBookingOwner } from "./bookings.js";
 import {
   VENUES, apiTime, crowd, dated, demoTime, duration, escape, failure, floorSlot, getVenue, icon, link, loading,
-  locationField, notice, page, pairs, panelHead, percent, readLocal, shift, tile, time, writeLocal,
+  field, locationField, notice, page, pairs, panelHead, percent, readLocal, shift, tile, time, writeLocal,
 } from "./ui.js";
 
 const sources = [
@@ -38,7 +39,7 @@ export function intelligence(target, context) {
         <section class="panel panel-pad">${panelHead("Data fusion", "Conceptual signal path. Choose a source to inspect it.", "layers")}<div class="fusion-flow" data-fusion aria-live="polite"></div></section>
         <section class="panel panel-pad">${panelHead("Why this prediction?", "Forecast breakdown by source and adjustment", "info")}
           <div data-prediction aria-live="polite"></div>
-          <p class="small">Source switches require server-side administrator authorization.</p>
+          <p class="small">Authorized operators can change source settings from the Admin Dashboard.</p>
         </section>
       </div>
     </div>`;
@@ -129,7 +130,7 @@ export function technical(target) {
     link("forecast", "Explore Forecasts", "chart"), "Technical Innovation")}
     <section class="panel panel-pad">
       ${panelHead("Independent Python architecture", "QueueLess uses Flask, SQLite, versioned JSON, and locally bundled Chart.js.", "code")}
-      <p>QueueLess uses deterministic Python calculations and no external LLM inference. The core backend implements estimation and visit scheduling. The advanced backend implements booking and redistribution, with a core adapter required for live what-if comparisons.</p>
+      <p>QueueLess uses deterministic Python calculations and no external LLM inference. The core backend implements estimation and visit scheduling. The advanced backend implements booking and redistribution, and uses the same core forecast and planner for what-if comparisons.</p>
       <ol class="workflow"><li>${icon("grid")} Student interface</li><li>${icon("route")} Flask API</li><li>${icon("chart")} Forecast & planner design</li><li>${icon("layers")} SQLite records</li><li>${icon("chart")} Chart.js charts</li></ol>
     </section>
     <div class="cards-three">${algorithms.map(([title, text, formula]) => `<section class="panel panel-pad"><h2>${title}</h2>
@@ -142,9 +143,90 @@ export function admin(target) {
       ${panelHead("Campus operations", "Last seven days", "shield")}
       <form class="form-grid">${locationField("college-mess")}</form>
       <div class="result" data-admin aria-live="polite"></div>
+    </section>
+    <section class="panel panel-pad">
+      ${panelHead("Authorized controls", "Use the administrator token issued for this instance.", "settings")}
+      <form class="form-grid" data-admin-controls>
+        ${field("Administrator token", '<input name="token" type="password" autocomplete="off" required>', true)}
+        ${field("Data source", '<select name="source" disabled><option>Loading…</option></select>')}
+        ${field("Source status", '<select name="enabled"><option value="true">Enabled</option><option value="false">Disabled</option></select>')}
+        ${field("Base reliability (0–1)", '<input name="reliability" type="number" min="0" max="1" step="any">')}
+        <div class="actions full">
+          <button class="button button-primary" type="submit" value="save">Save source settings</button>
+          <button class="button" type="submit" value="reset">Reset demo data</button>
+        </div>
+        <label class="full"><input name="confirm_reset" type="checkbox"> Confirm clearing demo reports, bookings and source overrides</label>
+      </form>
+      <div class="result" data-admin-status aria-live="polite"></div>
     </section>`;
   const output = target.querySelector("[data-admin]");
   const select = target.querySelector("select");
+  const form = target.querySelector("[data-admin-controls]");
+  const adminStatus = target.querySelector("[data-admin-status]");
+  let sourceSettings = [];
+
+  function showSource() {
+    const item = sourceSettings.find((entry) => entry.source === form.elements.source.value);
+    if (!item) return;
+    form.elements.enabled.value = String(item.enabled);
+    form.elements.reliability.value = item.base_reliability;
+  }
+
+  async function loadSources() {
+    try {
+      sourceSettings = (await api.sourceSettings()).sources;
+      const source = form.elements.source;
+      const active = source.value;
+      source.innerHTML = sourceSettings.map((entry) =>
+        `<option value="${escape(entry.source)}">${escape(entry.source.replaceAll("_", " "))}</option>`).join("");
+      if (sourceSettings.some((entry) => entry.source === active)) source.value = active;
+      source.disabled = false;
+      showSource();
+    } catch (error) {
+      if (target.isConnected) adminStatus.innerHTML = failure(error, "Source settings unavailable");
+    }
+  }
+
+  form.elements.source.addEventListener("change", showSource);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const reset = event.submitter?.value === "reset";
+    if (reset && !form.elements.confirm_reset.checked) {
+      adminStatus.innerHTML = notice("Confirm the demo reset", "Check the confirmation box to proceed.");
+      return;
+    }
+    if (!reset && form.elements.source.disabled) return;
+    const token = form.elements.token.value;
+    form.elements.token.value = "";
+    const buttons = [...form.querySelectorAll("button")];
+    for (const button of buttons) button.disabled = true;
+    try {
+      if (reset) {
+        await api.resetDemo(token);
+        clearBookingOwner();
+        writeLocal("reports", []);
+        writeLocal("seen-alerts", []);
+        form.elements.confirm_reset.checked = false;
+      } else {
+        const reliability = form.elements.reliability.value;
+        await api.updateSource(form.elements.source.value, {
+          enabled: form.elements.enabled.value === "true",
+          ...(reliability === "" ? {} : { base_reliability: Number(reliability) }),
+        }, token);
+      }
+      api.refresh();
+      if (target.isConnected) {
+        await Promise.all([load(), loadSources()]);
+        adminStatus.innerHTML = notice(reset ? "Demo data reset" : "Source settings saved",
+          reset ? "The synthetic dataset and default source settings are ready." : "Forecasts will use the updated settings.");
+      }
+    } catch (error) {
+      if (target.isConnected) adminStatus.innerHTML = failure(error, "Administrative action failed");
+    } finally {
+      for (const button of buttons) button.disabled = false;
+    }
+  });
+  loadSources();
   let data;
   function render() {
     const venue = data?.venues.find((item) => item.venue_id === select.value);
@@ -164,7 +246,7 @@ export function admin(target) {
       ["Historical peak", venue.peak_people ?? "Unavailable"], ["First peak in range", dated(venue.peak_slots?.[0])],
       ["Most recent occupancy sample", venue.occupancy_samples.at(-1)?.people_count ?? "Unavailable"],
       ["Occupancy source", pair("occupancy_samples")], ["Community source", pair("community_reports")],
-      ["Upcoming queue trend", data.queue_forecast_available ? "Available" : "Awaiting core adapter"],
+      ["Upcoming queue trend", data.queue_forecast_available ? "Available" : "Unavailable"],
       ["Illustrative peak reduction", percent(data.illustrative_optimization_impact?.peak_reduction_pct)],
     ])}
     <div class="stack">
@@ -253,7 +335,7 @@ export function notifications(target) {
       alerts = [...new Map(data.notifications.filter((item) => channel[alertPreference[item.kind]]).map((item) => [item.id, item])).values()];
       target.querySelector("[data-alert-status]").textContent = data.forecast_alerts_available
         ? "Forecast and booking channels available."
-        : "Forecast-based alerts are awaiting the core adapter.";
+        : "Forecast-based alerts are unavailable.";
       render();
     } catch (error) {
       if (target.isConnected) output.innerHTML = failure(error, "Campus alerts unavailable", "notifications");

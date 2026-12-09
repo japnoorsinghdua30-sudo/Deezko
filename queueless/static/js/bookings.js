@@ -17,6 +17,11 @@ function keepToken(value) {
   try { sessionStorage.setItem(tokenKey, value); } catch { /* The active page can still manage its own reservations. */ }
 }
 
+export function clearBookingOwner() {
+  ephemeralToken = undefined;
+  try { sessionStorage.removeItem(tokenKey); } catch { /* The token in memory was cleared. */ }
+}
+
 export function booking(target) {
   const today = day();
   const last = day(shift(Date.now(), 13 * 1_440));

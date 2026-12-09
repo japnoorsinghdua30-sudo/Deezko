@@ -12,6 +12,7 @@ from .services.sources import (
     CROWD_LEVELS, INSTRUMENTS, normalize, normalized_metrics, numeric, report_accuracy,
     reporter_reliability, source_configuration,
 )
+from .services.sports_bookings import DEFAULT_ACTIVITIES, DEMO_BOOKING_PREFIX, backfill_booking_projections
 from .services.timing import parse_time, timestamp
 
 
@@ -45,11 +46,15 @@ def init_db_command(demo):
         connection.executescript(schema.read())
     with current_app.open_resource("migrations/001_core.sql", mode="r") as migration:
         connection.executescript(migration.read())
-    if demo:
-        with connection:
-            connection.execute("BEGIN IMMEDIATE")
-            if not demo_enabled(connection):
-                seed_demo(connection)
+    with current_app.open_resource("advanced_schema.sql", mode="r") as schema:
+        connection.executescript("BEGIN;\n" + schema.read() + "\nCOMMIT;")
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if demo and not demo_enabled(connection):
+            seed_demo(connection)
+        backfill_booking_projections(
+            connection, current_app.config.get("DEMO_SPORTS_ACTIVITIES", DEFAULT_ACTIVITIES),
+        )
     click.echo("QueueLess database initialized.")
 
 
@@ -128,6 +133,26 @@ def get_reports(connection, venue_id, as_of):
         """,
         (venue_id, timestamp(as_of - timedelta(minutes=45)), cutoff, cutoff),
     ).fetchall()
+
+
+def community_feed(connection, now, slug):
+    bins = connection.execute(
+        """
+        WITH recent AS (
+            SELECT v.slug AS venue_id, COALESCE(d.crowd_level, c.crowd_level) AS crowd_level,
+                   substr(c.reported_at, 1, 14) ||
+                   printf('%02d:00Z', (CAST(substr(c.reported_at, 15, 2) AS INTEGER) / 15) * 15) AS starts_at
+            FROM check_ins c JOIN venues v ON v.id = c.venue_id
+            LEFT JOIN check_in_details d ON d.check_in_id = c.id
+            WHERE c.reported_at > ? AND c.reported_at <= ? AND (? IS NULL OR v.slug = ?)
+        )
+        SELECT venue_id, crowd_level, starts_at, count(*) AS report_count
+        FROM recent GROUP BY venue_id, crowd_level, starts_at
+        ORDER BY starts_at DESC, venue_id, crowd_level LIMIT 30
+        """,
+        (timestamp(now - timedelta(days=1)), timestamp(now), slug, slug),
+    ).fetchall()
+    return [dict(row) for row in bins]
 
 
 def load_forecast_inputs(connection, venue_id, start, end, as_of):
@@ -305,5 +330,10 @@ def reset_demo(connection):
         connection.execute("DELETE FROM transaction_activity WHERE is_simulated = 1")
         connection.execute("DELETE FROM academic_patterns WHERE is_simulated = 1")
         connection.execute("DELETE FROM demo_history")
+        connection.execute("DELETE FROM demo_sports_bookings")
+        connection.execute(
+            "DELETE FROM booking_demand WHERE is_simulated = 1 AND booking_key GLOB ?",
+            (DEMO_BOOKING_PREFIX + "*",),
+        )
         seed_demo(connection)
         return True

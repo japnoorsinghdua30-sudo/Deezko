@@ -6,6 +6,7 @@ const base = process.env.QUEUELESS_TEST_URL || "http://127.0.0.1:5000";
 const coreURL = process.env.QUEUELESS_CORE_TEST_URL;
 const advancedURL = process.env.QUEUELESS_ADVANCED_TEST_URL;
 const simulationURL = process.env.QUEUELESS_SCENARIO_TEST_URL;
+const adminToken = process.env.QUEUELESS_TEST_ADMIN_TOKEN;
 const screenshotPath = process.env.QUEUELESS_SCREENSHOTS;
 const demoDate = "2026-12-09";
 const at = (hour, minute) => `${demoDate}T${hour}:${minute}:00Z`;
@@ -72,12 +73,21 @@ async function realCore(browser) {
   await page.getByRole("button", { name: "Submit Check-in" }).click();
   await textContains(page.locator("[data-check-result]"), /Check-in received/);
   await textContains(page.locator("[data-my-reports]"), /Reporter reliability50%/);
+  await textContains(page.locator("[data-community-feed]"), /Very quiet.*1 report/s);
   await page.close();
   console.log("Real core API passed: dashboard, 1:15 PM visit, 1:45 PM rejection at 2:07 PM, quiet windows, source diagnostics, and check-in.");
 }
 
 async function realAdvanced(browser) {
   const page = await browser.newPage();
+  const faults = [];
+  page.on("pageerror", (error) => faults.push(error.message));
+  page.on("console", (entry) => { if (entry.type() === "error") faults.push(entry.text()); });
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname.startsWith("/api/") && response.status() >= 400) {
+      faults.push(`${response.status()} ${response.url()}`);
+    }
+  });
   await page.goto(`${advancedURL}/#booking`);
   await page.locator("[data-reserve]:enabled").first().click();
   await textContains(page.locator("[data-booking-status]"), /Demo reservation confirmed/);
@@ -89,13 +99,22 @@ async function realAdvanced(browser) {
   await textContains(page.locator("[data-optimization-result]"), /Total visits240/);
   await page.goto(`${advancedURL}/#admin`);
   await textContains(page.locator("[data-admin]"), /Weekday occupancy patterns/);
+  if (adminToken) {
+    await page.getByLabel("Data source").selectOption("camera");
+    await page.getByLabel("Source status").selectOption("false");
+    await page.getByLabel("Administrator token").fill(adminToken);
+    await page.getByRole("button", { name: "Save source settings" }).click();
+    await textContains(page.locator("[data-admin-status]"), /Source settings saved/);
+    await page.getByLabel("Administrator token").fill(adminToken);
+    await page.getByRole("checkbox", { name: /confirm clearing demo/i }).check();
+    await page.getByRole("button", { name: "Reset demo data" }).click();
+    await textContains(page.locator("[data-admin-status]"), /Demo data reset/);
+  }
   await page.goto(`${advancedURL}/#notifications`);
-  await textContains(page.locator("[data-alert-status]"), /awaiting the core adapter/);
-  await page.goto(`${advancedURL}/#simulator`);
-  await page.getByRole("button", { name: "Run Simulation" }).click();
-  await textContains(page.locator("[data-simulation-result]"), /awaiting the core adapter/i);
+  await textContains(page.locator("[data-alert-status]"), /forecast and booking channels available/i);
+  assert.deepEqual(faults, []);
   await page.close();
-  console.log("Real Phase A API passed: booking creation and cancellation, optimization, analytics, and explicit adapter availability.");
+  console.log("Real advanced API passed: booking creation and cancellation, optimization, analytics, source controls, demo reset, and notifications.");
 }
 
 async function realSimulation(browser) {
@@ -105,9 +124,16 @@ async function realSimulation(browser) {
   await page.goto(`${simulationURL}/#simulator/college-mess`);
   await page.getByRole("button", { name: "Run Simulation" }).click();
   await page.locator("[data-comparison] canvas").waitFor();
-  await textContains(page.locator("[data-simulation-result]"), /Original recommended arrival1:15 PM.*Adjusted recommended arrival1:30 PM/s);
+  const result = page.locator("[data-simulation-result]");
+  await textContains(result, /Original recommended arrival1:15 PM.*Adjusted recommended arrival1:30 PM.*Adjusted recommended wait7 min/s);
+  await page.getByLabel("Scenario").selectOption("early_lecture_release");
+  await page.getByRole("button", { name: "Run Simulation" }).click();
+  await textContains(result, /Adjusted recommended arrival1:15 PM.*Adjusted recommended wait4 min/s);
+  await page.getByLabel("Scenario").selectOption("canteen_closure");
+  await page.getByRole("button", { name: "Run Simulation" }).click();
+  await textContains(result, /Adjusted recommended arrival12:30 PM.*Adjusted recommended wait12 min/s);
   await page.close();
-  console.log("Real Phase A simulator with teammate presentation adapter passed: original and adjusted recommendations.");
+  console.log("Integrated Flask simulator passed: club event, early lecture, and canteen closure.");
 }
 
 async function main() {
@@ -130,7 +156,7 @@ async function main() {
     assert.equal(await page.evaluate(() => window.Chart.version), "4.5.1");
     await screenshots(page, "landing");
     await page.getByRole("link", { name: "Launch QueueLess" }).click();
-    await textContains(page.locator("[data-overview-chart]"), /awaiting backend integration/i);
+    await page.locator("[data-overview-chart] canvas").waitFor();
     assert.equal(await page.locator(".facility-card").count(), 5);
     const library = page.locator('.facility-card[data-venue="library"]');
     await library.focus();
@@ -227,12 +253,12 @@ async function main() {
 
     await page.getByRole("button", { name: "Run Simulation" }).click();
     await page.locator("[data-comparison] canvas").waitFor();
-    assert.equal(sent.simulation[0].adjustments[0].additional_visitors, 10);
+    assert.equal(sent.simulation[0].adjustments[0].additional_visitors, 28);
     await page.getByRole("button", { name: "Wait", exact: true }).click();
     await page.getByRole("img", { name: /original and adjusted wait/i }).waitFor();
     await page.getByRole("button", { name: "Reset", exact: true }).click();
     await textContains(page.locator("[data-simulation-result]"), /choose a scenario/i);
-    await page.getByRole("button", { name: "Reset Demo" }).click();
+    await page.getByRole("button", { name: "Restart Guide" }).click();
     await page.getByText("Guided demo · Step 1 of 10").waitFor();
 
     // Check-in validation and server confirmations, outside the guided demo.
@@ -268,7 +294,8 @@ async function main() {
     const mobile = await browser.newPage({
       viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce",
     });
-    for (const route of ["", "overview", "planner", "forecast", "intelligence", "simulator", "settings"]) {
+    for (const route of ["", "overview", "locations/library", "planner", "forecast", "booking", "check-ins",
+      "intelligence", "simulator", "optimization", "notifications", "technical", "admin", "settings"]) {
       await mobile.goto(`${base}/#${route}`);
       await mobile.locator("main:visible").waitFor();
       const { width, documentWidth } = await mobile.evaluate(() => ({

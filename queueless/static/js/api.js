@@ -10,7 +10,7 @@ export class QueueLessError extends Error {
   }
 }
 
-async function request(path, { body, signal, token, method = body === undefined ? "GET" : "POST", planned = false } = {}) {
+async function request(path, { body, signal, token, method = body === undefined ? "GET" : "POST" } = {}) {
   let response;
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -32,9 +32,6 @@ async function request(path, { body, signal, token, method = body === undefined 
   const isJSON = (response.headers.get("content-type") ?? "").includes("application/json");
   const data = isJSON ? await response.json().catch(() => null) : null;
   if (!response.ok) {
-    if (planned && [404, 405, 501].includes(response.status) && !data?.error) {
-      throw new QueueLessError("This service is awaiting backend integration.", response.status, "pending");
-    }
     throw new QueueLessError(data?.error?.message ?? "QueueLess could not complete this request.", response.status, data?.error?.code);
   }
   if (!data || typeof data !== "object") {
@@ -57,27 +54,31 @@ function cached(path, options) {
 
 export const api = {
   venues: () => cached("/venues"),
-  dashboard: () => cached("/dashboard", { planned: true }),
-  sources: (venue) => cached(`/sources?${new URLSearchParams({ venue_id: venue })}`, { planned: true }),
+  dashboard: () => cached("/dashboard"),
+  sources: (venue) => cached(`/sources?${new URLSearchParams({ venue_id: venue })}`),
   forecast(venue, start, end) {
     const query = new URLSearchParams({ start, end });
-    return cached(`/venues/${encodeURIComponent(venue)}/forecast?${query}`, { planned: true });
+    return cached(`/venues/${encodeURIComponent(venue)}/forecast?${query}`);
   },
   quiet(venue, start, end) {
     const query = new URLSearchParams({ start, end });
-    return cached(`/venues/${encodeURIComponent(venue)}/quiet-windows?${query}`, { planned: true });
+    return cached(`/venues/${encodeURIComponent(venue)}/quiet-windows?${query}`);
   },
-  recommend: (body, signal) => request("/visits/recommend", { body, signal, planned: true }),
-  checkIn: (venue, body, signal) => request(`/venues/${encodeURIComponent(venue)}/check-ins`, { body, signal, planned: true }),
-  reporter: () => request("/reporters/me", { planned: true }),
-  simulate: (body, signal) => request("/simulations", { body, signal, planned: true }),
-  bookings: (date, token) => request(`/bookings?${new URLSearchParams({ date })}`, { token, planned: true }),
-  book: (body, token) => request("/bookings", { body, token, planned: true }),
-  cancelBooking: (id, token) => request(`/bookings/${encodeURIComponent(id)}`, { method: "DELETE", token, planned: true }),
-  redistribute: (body) => request("/redistribute", { body, planned: true }),
-  analytics: () => request("/analytics", { planned: true }),
+  recommend: (body, signal) => request("/visits/recommend", { body, signal }),
+  checkIn: (venue, body, signal) => request(`/venues/${encodeURIComponent(venue)}/check-ins`, { body, signal }),
+  community: (venue) => request(`/check-ins?${new URLSearchParams({ venue_id: venue })}`),
+  sourceSettings: () => request("/sources"),
+  updateSource: (source, body, token) => request(`/sources/${encodeURIComponent(source)}`, { body, token, method: "PATCH" }),
+  resetDemo: (token) => request("/demo/reset", { token, method: "POST" }),
+  reporter: () => request("/reporters/me"),
+  simulate: (body, signal) => request("/simulations", { body, signal }),
+  bookings: (date, token) => request(`/bookings?${new URLSearchParams({ date })}`, { token }),
+  book: (body, token) => request("/bookings", { body, token }),
+  cancelBooking: (id, token) => request(`/bookings/${encodeURIComponent(id)}`, { method: "DELETE", token }),
+  redistribute: (body) => request("/redistribute", { body }),
+  analytics: () => request("/analytics"),
   notifications(query) {
-    return request(`/notifications?${query}`, { planned: true });
+    return request(`/notifications?${query}`);
   },
   refresh: () => cache.clear(),
 };

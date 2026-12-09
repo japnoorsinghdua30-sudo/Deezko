@@ -183,14 +183,19 @@ class Forecast:
             "typical_order_count": typical, "transaction_count": self.payments["transaction_count"],
         }
 
-    def _queue(self, start, occupancy, baseline, decay, throughput):
+    def _queue(self, start, occupancy, baseline, decay, throughput, *, scenario=None, original=None):
         slug = self.venue["slug"]
+        capacity = scenario.capacity if scenario else self.capacity
         rate = self.venue["service_rate_per_minute"]
+        if scenario and scenario.rate_overridden:
+            rate = scenario.service_rate
         prep = self.venue["preparation_minutes"] or 0
         if slug == "library":
             seats = self.recent["seats_available"] if start == self.anchor else None
-            if seats is None and occupancy is not None and self.capacity:
-                seats = max(0, self.capacity - math.ceil(self.capacity * occupancy / 100))
+            if scenario and (scenario.capacity != self.capacity or occupancy != original):
+                seats = None
+            if seats is None and occupancy is not None and capacity:
+                seats = max(0, capacity - math.ceil(capacity * occupancy / 100))
             wait = None if seats is None else 0 if seats >= 1 else queue_wait(1, rate)
             return {
                 "kind": "seat_turnover", "estimated_wait_minutes": wait,
@@ -209,19 +214,17 @@ class Forecast:
                 "kind": "reservation_availability", "estimated_wait_minutes": wait,
                 "units_available": availability, "preparation_minutes": 0,
             }
-        if throughput is not None:
+        if throughput is not None and not (scenario and scenario.rate_overridden):
             rate = throughput
         demo = self.demo_history.get(campus_key(start))
-        queue = demo["queue_people"] if demo is not None else self._food_queue_prior(occupancy)
+        queue = self._food_queue_level(demo, occupancy, baseline, capacity)
         method = "synthetic_queue_baseline" if demo is not None else "spillover_estimate"
-        if demo is not None and queue is not None and occupancy is not None and baseline is not None:
-            queue = max(0, queue + (occupancy - baseline) * self.capacity / 400)
         observed_queue = self.recent["queue_people"]
         if observed_queue is not None and decay > 0:
             anchor_demo = self.demo_history.get(campus_key(self.anchor))
             anchor_queue = (
                 anchor_demo["queue_people"] if anchor_demo is not None
-                else self._food_queue_prior(self.historical(self.anchor)[0])
+                else self._food_queue_prior(self.historical(self.anchor)[0], self.capacity)
             )
             if queue is None or anchor_queue is None:
                 queue = observed_queue * decay
@@ -230,6 +233,11 @@ class Forecast:
             method = "projected_queue_measurement" if start != self.anchor else "queue_measurement"
             if start == self.anchor:
                 queue = observed_queue
+                if scenario:
+                    original_level = self._food_queue_level(demo, original, baseline, self.capacity)
+                    changed_level = self._food_queue_level(demo, occupancy, baseline, capacity)
+                    if original_level is not None and changed_level is not None:
+                        queue = max(0, observed_queue + changed_level - original_level)
 
         queue = round(queue, 6) if queue is not None else None
         wait = queue_wait(queue, rate)
@@ -240,11 +248,29 @@ class Forecast:
             "service_rate_per_minute": rate,
         }
 
-    def _food_queue_prior(self, occupancy):
-        if occupancy is None or not self.capacity:
+    def _food_queue_level(self, demo, occupancy, baseline, capacity):
+        if demo is None:
+            return self._food_queue_prior(occupancy, capacity)
+        queue = demo["queue_people"]
+        if queue is not None and occupancy is not None and baseline is not None and capacity and self.capacity:
+            queue = max(0, queue + (occupancy * capacity - baseline * self.capacity) / 400)
+        return queue
+
+    def _food_queue_prior(self, occupancy, capacity):
+        if occupancy is None or not capacity:
             return None
         # Assume one in four people above 65% occupancy contribute to the food queue.
-        return max(0, (occupancy - 65) * self.capacity / 400)
+        return max(0, (occupancy - 65) * capacity / 400)
+
+    def scenario_queue(self, slot, change):
+        start = parse_time(slot["starts_at"])
+        horizon = (start - self.anchor).total_seconds() / 60
+        decay = 2 ** (-horizon / 60) if 0 <= horizon <= 180 else 0
+        return self._queue(
+            start, change.occupancy_pct, self.historical(start)[0], decay,
+            slot.get("queue", {}).get("service_rate_per_minute"),
+            scenario=change, original=slot["occupancy_pct"],
+        )
 
     def slot(self, starts_at, *, current=False):
         end = starts_at + SLOT

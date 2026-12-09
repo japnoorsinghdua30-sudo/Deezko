@@ -3,6 +3,7 @@ from pathlib import Path
 from flask import Flask
 
 from . import db
+from .advanced_routes import advanced
 from .routes import api, pages
 
 
@@ -21,4 +22,5 @@ def create_app(test_config=None):
     db.init_app(app)
     app.register_blueprint(api)
     app.register_blueprint(pages)
+    app.register_blueprint(advanced)
     return app
