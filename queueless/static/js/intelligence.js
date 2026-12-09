@@ -26,8 +26,50 @@ const statusLabels = {
 };
 const statusFor = (signal) => signal ? `${statusLabels[signal.status] ?? "Unavailable"}${signal.simulated ? " · Simulated" : ""}` : "Status unavailable";
 
+function cafeDataExample() {
+  const capacity = 40;
+  const openingCount = 24;
+  const intervals = [
+    { time: "12:30 PM", entries: 10, exits: 4 },
+    { time: "12:45 PM", entries: 8, exits: 6 },
+    { time: "1:00 PM", entries: 3, exits: 11 },
+  ];
+  let inside = openingCount;
+  const readings = intervals.map(({ time, entries, exits }) => {
+    const start = inside;
+    inside += entries - exits;
+    return { time, entries, exits, start, inside, occupancy: percent(100 * inside / capacity) };
+  });
+  const worked = readings[1];
+
+  return `<section id="cafe-data-example" class="panel panel-pad result" data-cafe-example aria-labelledby="cafe-example-title" tabindex="-1">
+    <span class="pill accent">Synthetic example</span>
+    <h2 id="cafe-example-title">How café counts become occupancy data</h2>
+    <p>In a Delhi café pilot, staff could take an opening headcount and record entries and exits every 15 minutes.
+      For this example, assume a capacity of ${capacity} people and an opening headcount of ${openingCount} at 12:15 PM.
+      The counts below were created for the demo.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Café entry and exit example">
+      <table>
+        <thead><tr><th scope="col">Interval ends (IST)</th><th scope="col">Inside at start</th>
+          <th scope="col">Entered</th><th scope="col">Exited</th><th scope="col">Inside at end</th><th scope="col">Occupancy</th></tr></thead>
+        <tbody>${readings.map((row) => `<tr>
+          <th scope="row">${row.time}</th><td>${row.start}</td><td>${row.entries}</td><td>${row.exits}</td>
+          <td>${row.inside}</td><td>${row.occupancy}</td>
+        </tr>`).join("")}</tbody>
+      </table>
+    </div>
+    <p>At ${worked.time}, ${worked.start} people inside + ${worked.entries} entries − ${worked.exits} exits
+      = ${worked.inside} people. ${worked.inside} ÷ ${capacity} × 100 = <strong>${worked.occupancy} occupancy</strong>.</p>
+    <h3>How this would work on campus</h3>
+    <p>A College Mess or Library could supply the same aggregate counts, timestamps, and venue capacity.
+      QueueLess can convert those counts into occupancy observations using its entry-and-exit adapter.
+      Observations collected across multiple days build a historical baseline for future forecasts.</p>
+  </section>`;
+}
+
 export function intelligence(target, context) {
-  target.innerHTML = `${page("Data Intelligence", "Inspect the eight source categories and how aggregate signals could support each estimate.")}
+  target.innerHTML = `${page("Data Intelligence", "Inspect the eight source categories and how aggregate signals could support each estimate.",
+    '<button type="button" class="button" data-show-cafe-example>See café data example</button>')}
     <div class="panel panel-pad intelligence-controls"><form class="form-grid">${locationField(context.venue)}</form><div data-source-status aria-live="polite"></div></div>
     <div class="split">
       <div class="source-list" aria-label="Data source categories">
@@ -42,7 +84,8 @@ export function intelligence(target, context) {
           <p class="small">Authorized operators can change source settings from the Admin Dashboard.</p>
         </section>
       </div>
-    </div>`;
+    </div>
+    ${cafeDataExample()}`;
 
   let selected = 1;
   let activeSignals = new Map();
@@ -107,6 +150,11 @@ export function intelligence(target, context) {
   }
 
   target.addEventListener("click", (event) => {
+    if (event.target.closest("[data-show-cafe-example]")) {
+      const example = target.querySelector("[data-cafe-example]");
+      example.scrollIntoView();
+      example.focus({ preventScroll: true });
+    }
     const button = event.target.closest("[data-source]");
     if (button) source(Number(button.dataset.source));
     if (event.target.closest('[data-retry="sources"]')) load();

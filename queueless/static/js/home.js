@@ -22,7 +22,7 @@ document.documentElement.dataset.theme = getPreferences().theme === "light" ? "l
 const steps = [
   ["overview", "Meet the five facilities", "Select a campus location and compare the next two forecast hours."],
   ["forecast/college-mess", "See the lunch rush", "Inspect the College Mess series. The date and campus clock are fixed for the demo."],
-  ["intelligence", "Explore data fusion", "Select a source to see how aggregate data could reach the forecast."],
+  ["intelligence", "Explore data fusion", "Open the café data example to see how entry and exit counts become occupancy. Then select a campus source."],
   ["planner/college-mess", "Plan a 20-minute meal", "Submit the pre-filled 12:30 PM to 2:00 PM College Mess visit."],
   ["planner/college-mess", "Inspect the recommended arrival", "Use the result from the recommendation service to inspect arrival, wait, finish, and deadline buffer."],
   ["planner/college-mess", "Check a later arrival", "Open Infeasible arrivals and show the 1:45 PM row and its expected finish."],
