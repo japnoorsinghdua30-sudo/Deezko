@@ -33,6 +33,8 @@ def init_db_command():
     connection = get_db(create=True)
     with current_app.open_resource("schema.sql", mode="r") as schema:
         connection.executescript(schema.read())
+    with current_app.open_resource("advanced_schema.sql", mode="r") as schema:
+        connection.executescript("BEGIN;\n" + schema.read() + "\nCOMMIT;")
     click.echo("QueueLess database initialized.")
 
 
