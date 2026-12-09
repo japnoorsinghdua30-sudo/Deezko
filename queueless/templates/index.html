@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QueueLess</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"
+          integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"
+          crossorigin="anonymous"></script>
+  <script defer src="{{ url_for('static', filename='js/home.js') }}"></script>
+</head>
+<body>
+  <main>
+    <h1>QueueLess</h1>
+    <section data-venues-url="{{ url_for('api.venues') }}">
+      <h2>Campus venues</h2>
+      <p id="venue-status" role="status">Loading venues…</p>
+      <ul id="venues"></ul>
+      <noscript>Enable JavaScript to load the venue catalog.</noscript>
+    </section>
+    <section aria-labelledby="forecast-heading">
+      <h2 id="forecast-heading">College Mess example forecast</h2>
+      <p id="forecast-note">Illustrative occupancy from the QueueLess presentation.</p>
+      {% set slots = [
+        ("12:30 pm", 82), ("12:45 pm", 88), ("1:00 pm", 70),
+        ("1:15 pm", 48), ("1:30 pm", 56), ("1:45 pm", 40)
+      ] %}
+      <canvas id="forecast" hidden role="img" aria-labelledby="forecast-heading"
+              aria-describedby="forecast-note forecast-values"
+              data-slots='{{ slots | tojson }}'></canvas>
+      <p id="forecast-values">
+        {% for time, occupancy in slots %}
+          {{ time }}: {{ occupancy }}%{{ "." if loop.last else "," }}
+        {% endfor %}
+      </p>
+    </section>
+  </main>
+</body>
+</html>
