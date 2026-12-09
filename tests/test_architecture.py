@@ -23,9 +23,14 @@ class ArchitectureTests(unittest.TestCase):
         page = self.client.get("/")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'data-venues-url="/api/v1/venues"', page.data)
-        self.assertIn(b"chart.js@4.5.1", page.data)
+        self.assertIn(b'/static/vendor/chart.js-4.5.1.min.js', page.data)
 
-        for path in ("/static/css/base.css", "/static/js/home.js"):
+        for path in (
+            "/static/css/base.css",
+            "/static/js/home.js",
+            "/static/vendor/chart.js-4.5.1.min.js",
+            "/static/vendor/inter-latin.woff2",
+        ):
             with self.client.get(path) as asset:
                 self.assertEqual(asset.status_code, 200)
 
