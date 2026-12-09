@@ -15,8 +15,8 @@ class ArchitectureTests(unittest.TestCase):
         self.app = create_app({"TESTING": True, "DATABASE": self.database})
         self.client = self.app.test_client()
 
-    def initialize_database(self):
-        result = self.app.test_cli_runner().invoke(args=["init-db"])
+    def initialize_database(self, *options):
+        result = self.app.test_cli_runner().invoke(args=["init-db", *options])
         self.assertEqual(result.exit_code, 0, result.exception or result.output)
 
     def test_flask_shell_and_health_route(self):
@@ -41,7 +41,7 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(response.json["error"]["code"], "venue_catalog_unavailable")
         self.assertFalse(self.database.exists())
 
-        self.initialize_database()
+        self.initialize_database("--no-demo")
         response = self.client.get("/api/v1/venues")
         self.assertEqual(response.status_code, 200)
         expected_venues = [
